@@ -13,6 +13,8 @@ type Stage = { stage: string; message_ids: string[]; evidence: string; explanati
 type Journey = { summary: string; message_assessments: { message_id: string; summary: string; warning_evidence: string[] }[]; stages: Stage[]; limitations: string[] }
 type Upi = { decoded: string; payload_type: string; upi_fields: Record<string, string> | null; payment_direction_explanation: string; warnings: string[]; limitations: string[] }
 type Emergency = { actions: string[]; official_resources: { name: string; value: string }[]; disclaimer: string }
+type SavedScan = { id: number; date: string; category: string; risk_level: string }
+const HISTORY_KEY = 'shieldx-scan-history-v1'
 
 async function post<T>(path: string, body: object | FormData): Promise<T> {
   const controller = new AbortController()
@@ -26,7 +28,7 @@ async function post<T>(path: string, body: object | FormData): Promise<T> {
         body: body instanceof FormData ? body : JSON.stringify(body),
         signal: controller.signal,
       })
-    } catch (error) {
+    } catch {
       if (controller.signal.aborted) throw new Error('The request timed out. Please try again.')
       throw new Error('Cannot reach the service. Check your connection and try again.')
     }
@@ -68,6 +70,23 @@ function Scanner() {
   const [ocrNote, setOcrNote] = useState('')
   const [loading, setLoading] = useState(false)
   const [extracting, setExtracting] = useState(false)
+  const [history, setHistory] = useState<SavedScan[]>(() => {
+    try {
+      const saved: unknown = JSON.parse(localStorage.getItem(HISTORY_KEY) || '[]')
+      return Array.isArray(saved) ? saved.filter(item => typeof item.id === 'number' && typeof item.category === 'string' && typeof item.risk_level === 'string' && typeof item.date === 'string').slice(0, 5) : []
+    } catch { return [] }
+  })
+
+  function saveHistory() {
+    if (!result) return
+    const next = [{ id: Date.now(), date: new Date().toLocaleString(), category: result.category, risk_level: result.risk_level }, ...history].slice(0, 5)
+    try { localStorage.setItem(HISTORY_KEY, JSON.stringify(next)); setHistory(next) }
+    catch { setError('Could not save local history in this browser.') }
+  }
+  function clearHistory() {
+    try { localStorage.removeItem(HISTORY_KEY); setHistory([]) }
+    catch { setError('Could not clear local history in this browser.') }
+  }
 
   async function extractText() {
     setError(''); setOcrNote('')
@@ -110,7 +129,10 @@ function Scanner() {
       <h3>Recommended actions</h3><List items={result.recommended_actions}/>
       <h3>Verification limits</h3><List items={result.verification_limitations}/>
       <ReportButton name="shieldx-scan-summary.json" report={{ kind: 'scam_scan', user_supplied_content: content, content_type: kind, analysis: result, note: 'This is an AI assessment, not verified sender or transaction information.' }}/>
+      <p className="muted">The downloaded file includes the text you submitted. Keep it private.</p>
+      <button type="button" className="secondary" onClick={saveHistory}>Save category and risk on this device</button>
     </div>}
+    {history.length > 0 && <div className="result"><h2>Local scan history</h2><p className="muted">Only category, risk, and time are saved in this browser. Message text is never saved here.</p><ul>{history.map(item => <li key={item.id}>{item.date}: {item.category} — {item.risk_level} risk</li>)}</ul><button type="button" className="secondary" onClick={clearHistory}>Clear local history</button></div>}
   </section>
 }
 
@@ -153,6 +175,7 @@ function JourneyView() {
       <h3>Evidence-linked stages</h3>{result.stages.length ? result.stages.map((stage, i) => <article className="stage" key={i}><div className="badge">{stage.message_ids.join(', ')}</div><h3>{stage.stage}</h3><p><strong>“{stage.evidence}”</strong></p><p>{stage.explanation}</p></article>) : <p>No evidence-backed progression identified.</p>}
       <h3>Limits</h3><List items={result.limitations}/>
       <ReportButton name="shieldx-journey-summary.json" report={{ kind: 'scam_journey', user_supplied_order: messages, analysis: result, note: 'Message order is user supplied. Stages are AI inference; timestamps and sender identity are not verified.' }}/>
+      <p className="muted">The downloaded file includes the messages you submitted. Keep it private.</p>
     </div>}
   </section>
 }
@@ -205,7 +228,7 @@ function EmergencyView() {
 
 function App() {
   const [tab, setTab] = useState<Tab>('Overview')
-  return <div className="app"><aside><div className="brand"><span className="shield">◆</span> SHIELDX <b>AI</b></div><p className="tagline">TRUST BEFORE YOU PAY</p><nav aria-label="Main navigation">{tabs.map(item => <button key={item} className={item === tab ? 'active' : ''} onClick={() => setTab(item)}>{item}</button>)}</nav><div className="asidefoot">Practical scam awareness<br/>and incident response</div></aside><main>{tab === 'Overview' ? <section><div className="eyebrow">DIGITAL SAFETY WORKSPACE</div><h1>Make a safer next move.</h1><p className="lead">Inspect suspicious content, understand a possible scam journey, check a payment QR, or get clear recovery steps.</p><div className="cards">{tabs.slice(1).map((item, i) => <button className="card" key={item} onClick={() => setTab(item)}><span className="cardnum">0{i + 1}</span><h2>{item}</h2><p>{['Review suspicious messages, emails, URLs, and screenshots with AI.', 'Connect related messages using evidence from the text.', 'Decode a payment QR and inspect its encoded fields.', 'Get scenario-specific steps and official India resources.'][i]}</p><span className="arrow">Open →</span></button>)}</div><div className="note"><strong>Know the limit.</strong> SHIELDX AI cannot verify a sender, beneficiary, or transaction. Never enter a password, OTP, UPI PIN, or CVV here. Your content is not saved by this app.</div></section> : tab === 'Scam Scanner' ? <Scanner/> : tab === 'Scam Journey' ? <JourneyView/> : tab === 'UPI & QR Guardian' ? <QrView/> : <EmergencyView/>}</main></div>
+  return <div className="app"><aside><div className="brand"><span className="shield">◆</span> SHIELDX <b>AI</b></div><p className="tagline">TRUST BEFORE YOU PAY</p><nav aria-label="Main navigation">{tabs.map(item => <button key={item} className={item === tab ? 'active' : ''} onClick={() => setTab(item)}>{item}</button>)}</nav><div className="asidefoot">Practical scam awareness<br/>and incident response</div></aside><main>{tab === 'Overview' ? <section><div className="eyebrow">DIGITAL SAFETY WORKSPACE</div><h1>Make a safer next move.</h1><p className="lead">Inspect suspicious content, understand a possible scam journey, check a payment QR, or get clear recovery steps.</p><div className="cards">{tabs.slice(1).map((item, i) => <button className="card" key={item} onClick={() => setTab(item)}><span className="cardnum">0{i + 1}</span><h2>{item}</h2><p>{['Review suspicious messages, emails, URLs, and screenshots with AI.', 'Connect related messages using evidence from the text.', 'Decode a payment QR and inspect its encoded fields.', 'Get scenario-specific steps and official India resources.'][i]}</p><span className="arrow">Open →</span></button>)}</div><div className="note"><strong>Know the limit.</strong> SHIELDX AI cannot verify a sender, beneficiary, or transaction. Never enter a password, OTP, UPI PIN, or CVV here. Message content is not stored by this app; optional local history saves only category, risk, and time.</div></section> : tab === 'Scam Scanner' ? <Scanner/> : tab === 'Scam Journey' ? <JourneyView/> : tab === 'UPI & QR Guardian' ? <QrView/> : <EmergencyView/>}</main></div>
 }
 
 createRoot(document.getElementById('root')!).render(<App />)

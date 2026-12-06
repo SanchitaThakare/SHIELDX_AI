@@ -9,7 +9,7 @@ SHIELDX AI is a focused scam awareness and response MVP for India. It helps a pe
 - **UPI & QR Guardian:** decodes one uploaded QR image and parses `upi://pay` fields (`pa`, `pn`, `am`, `cu`, `tn`, `tr`). Decoded fields do not verify a beneficiary.
 - **Emergency Help:** deterministic checklists for money transferred, credentials shared, link clicked, app installed, remote access, personal information shared, and uncertainty. Includes India's 1930 helpline and [National Cyber Crime Reporting Portal](https://cybercrime.gov.in/).
 
-The React frontend calls FastAPI. Gemini runs only in the backend. QR decoding uses OpenCV, and screenshot OCR uses RapidOCR. Scan and journey summaries can be downloaded as JSON on the user's device. No database or user-content retention is implemented; downloaded files are controlled by the user.
+The React frontend calls FastAPI. Gemini runs only in the backend. QR decoding uses OpenCV, and screenshot OCR uses RapidOCR. Scan and journey summaries can be downloaded as JSON on the user's device. No database or server-side user-content retention is implemented. Optional local scan history is saved only after a user clicks Save and contains category, risk, and time, never message text; the UI includes a clear button.
 
 ## Local setup (PowerShell)
 
@@ -55,10 +55,13 @@ Open `http://localhost:8000/docs` for request and response schemas.
 cd backend
 python -m pytest -q
 cd ..\frontend
+npm run lint
+npm run typecheck
 npm run build
+npm run test:smoke
 ```
 
-The backend tests cover health, validation, provider configuration and error paths, evidence grounding, journey references, QR decoding and rejection cases, UPI parsing, screenshot OCR, and all emergency scenarios. At the latest local check, `python -m pytest -q` passed 18 tests and `npm run build` passed. After configuring the key and switching to `gemini-3.5-flash-lite`, real Gemini scanner and journey requests returned validated HTTP 200 responses. Public HTTPS smoke checks are repeated after each deployment.
+The backend tests cover health, validation, provider configuration and error paths, evidence grounding, journey references, QR decoding and rejection cases, UPI parsing, screenshot OCR, and all emergency scenarios. At the latest local check, `python -m pytest -q` passed 18 tests, and frontend lint, typecheck, build, and browser smoke passed. The browser smoke needs Chrome at its standard Windows path (or `CHROME_PATH`) and a running Vite server; it uses synthetic API responses to test controls and mobile layout. After configuring the key and switching to `gemini-3.5-flash-lite`, real Gemini scanner and journey requests returned validated HTTP 200 responses. Public HTTPS smoke checks returned 200 for frontend assets, health, emergency, screenshot OCR, scanner, journey, and QR after the OCR deployment.
 
 ## VPS deployment
 
@@ -85,4 +88,4 @@ Keep a copy of the previous release archive for rollback, then restore only `/op
 
 ## Safety and limits
 
-Do not enter OTPs, UPI PINs, passwords, CVVs, or full bank credentials. The app does not fetch user URLs, retain submitted content, file complaints, freeze accounts, or guarantee recovery. Gemini can make mistakes; its output is validated for structure and exact evidence snippets, but it is not an authoritative fraud verdict. OCR can misread screenshots, so users must review extracted text. No authentication or saved scan history is included. The backend limits input lengths, image size, and image dimensions; the production proxy also limits request size and model-backed request rate.
+Do not enter OTPs, UPI PINs, passwords, CVVs, or full bank credentials. The app does not fetch user URLs, retain submitted content on the server, file complaints, freeze accounts, or guarantee recovery. Gemini can make mistakes; its output is validated for structure and exact evidence snippets, but it is not an authoritative fraud verdict. OCR can misread screenshots, so users must review extracted text. Downloaded reports include submitted content and must be handled privately. Optional browser history contains only category, risk, and time. No authentication is included. The backend limits input lengths, image size, and image dimensions; the production proxy also limits request size and model-backed request rate.
