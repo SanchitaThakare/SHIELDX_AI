@@ -1,0 +1,11 @@
+.text-label{margin-top:22px}
+.inline-note{color:#9fd9e4;font-size:13px;line-height:1.5}
+.report-button{margin-top:24px}
+.payload{display:block;white-space:pre-wrap;overflow-wrap:anywhere;background:#091b2a;border:1px solid #28495c;padding:14px;border-radius:8px;color:#c5e7ee}
+.message-item{border-bottom:1px solid #28495c;padding-bottom:18px;margin-bottom:20px}
+.message-item textarea{margin-top:10px}
+.message-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:13px}
+.message-controls{display:flex;gap:6px}
+button.small{padding:6px 10px!important}
+.message-item:last-of-type{border-bottom:0}
+@media(max-width:760px){.message-heading{align-items:flex-start;flex-direction:column}.message-controls{width:100%}}

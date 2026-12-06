@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 
-from app.main import JourneyResult, app, parse_upi
+from app.main import JourneyResult, ScanResult, app, parse_upi
 
 client = TestClient(app)
 
@@ -13,9 +13,11 @@ client = TestClient(app)
 def test_health_and_validation():
     assert client.get('/api/v1/health').json() == {'status': 'ok', 'service': 'shieldx-api'}
     assert client.post('/api/v1/scam/analyze', json={'content': '   '}).status_code == 422
+    assert client.post('/api/v1/scam/analyze', json={'content': 'test', 'content_type': 'other'}).status_code == 422
     assert client.post('/api/v1/journey/analyze', json={'messages': [{'id': 'm1', 'content': 'only one'}]}).status_code == 422
     assert client.post('/api/v1/journey/analyze', json={'messages': [{'id': 'm1', 'content': 'first'}, {'id': 'm1', 'content': 'second'}]}).status_code == 422
     assert client.post('/api/v1/journey/analyze', json={'messages': [{'id': 'm1', 'content': 'x' * 3001}, {'id': 'm2', 'content': 'second'}]}).status_code == 422
+    assert client.post('/api/v1/journey/analyze', json={'messages': [{'id': f'm{i}', 'content': 'text'} for i in range(11)]}).status_code == 422
 
 
 def test_provider_not_configured(monkeypatch):
@@ -39,6 +41,22 @@ def test_journey_rejects_unreferenced_evidence(monkeypatch):
     response = client.post('/api/v1/journey/analyze', json={'messages': [{'id': 'm1', 'content': 'Hello'}, {'id': 'm2', 'content': 'Please call'}]})
     assert response.status_code == 503
     assert 'unsupported evidence' in response.text
+
+
+def test_scanner_rejects_unreferenced_evidence(monkeypatch):
+    fake = ScanResult.model_validate({'category': 'phishing', 'risk_level': 'high', 'summary': 'Pressure tactic', 'warning_signs': [{'evidence': 'invented quote', 'reason': 'Pressure'}], 'manipulation_tactics': [], 'recommended_actions': ['Verify through official channels'], 'verification_limitations': ['Sender not verified']})
+    monkeypatch.setattr('app.main.gemini_json', lambda *_: fake)
+    response = client.post('/api/v1/scam/analyze', json={'content': 'Hello'})
+    assert response.status_code == 503
+    assert 'unsupported evidence' in response.text
+
+
+def test_scanner_accepts_grounded_result(monkeypatch):
+    fake = ScanResult.model_validate({'category': 'phishing', 'risk_level': 'high', 'summary': 'Pressure tactic', 'warning_signs': [{'evidence': 'Send a fee', 'reason': 'Requests payment'}], 'manipulation_tactics': ['urgency'], 'recommended_actions': ['Verify through official channels'], 'verification_limitations': ['Sender not verified']})
+    monkeypatch.setattr('app.main.gemini_json', lambda *_: fake)
+    response = client.post('/api/v1/scam/analyze', json={'content': 'Send a fee today'})
+    assert response.status_code == 200
+    assert response.json()['warning_signs'][0]['evidence'] == 'Send a fee'
 
 
 def qr_image(payload: str):
@@ -71,6 +89,32 @@ def test_bad_upi_and_image_limits():
     assert upload(b'0' * (3 * 1024 * 1024 + 1)).status_code == 413
     blank = np.full((200, 200, 3), 255, dtype=np.uint8)
     assert upload(cv2.imencode('.png', blank)[1].tobytes()).status_code == 422
+    assert client.post('/api/v1/upi/analyze', files={'file': ('code.png', BytesIO(qr_image('upi://pay?pa=a@upi')), 'text/plain')}).status_code == 415
+    assert upload(qr_image('upi://pay?pa=one@upi&pa=two@upi')).status_code == 422
+
+
+def test_multiple_qr_codes_rejected():
+    left = cv2.imdecode(np.frombuffer(qr_image('upi://pay?pa=a@upi'), np.uint8), cv2.IMREAD_COLOR)
+    right = cv2.imdecode(np.frombuffer(qr_image('upi://pay?pa=b@upi'), np.uint8), cv2.IMREAD_COLOR)
+    height = max(left.shape[0], right.shape[0])
+    canvas = np.full((height, left.shape[1] + right.shape[1] + 80, 3), 255, dtype=np.uint8)
+    canvas[:left.shape[0], :left.shape[1]] = left
+    canvas[:right.shape[0], left.shape[1] + 80:] = right
+    response = upload(cv2.imencode('.png', canvas)[1].tobytes())
+    assert response.status_code == 422
+    assert 'multiple' in response.json()['error']['message'].lower()
+
+
+def test_screenshot_ocr():
+    image = np.full((180, 700, 3), 255, dtype=np.uint8)
+    cv2.putText(image, 'Your account is blocked', (25, 90), cv2.FONT_HERSHEY_SIMPLEX, 1.2, (0, 0, 0), 2)
+    data = cv2.imencode('.png', image)[1].tobytes()
+    response = client.post('/api/v1/scam/extract-text', files={'file': ('screenshot.png', BytesIO(data), 'image/png')})
+    assert response.status_code == 200, response.text
+    assert 'account is blocked' in response.json()['content'].lower()
+    blank = np.full((150, 250, 3), 255, dtype=np.uint8)
+    empty = client.post('/api/v1/scam/extract-text', files={'file': ('blank.png', BytesIO(cv2.imencode('.png', blank)[1].tobytes()), 'image/png')})
+    assert empty.status_code == 422
 
 
 @pytest.mark.parametrize('incident', ['money_transferred', 'credentials_shared', 'link_clicked', 'app_installed', 'remote_access', 'personal_info', 'unsure'])

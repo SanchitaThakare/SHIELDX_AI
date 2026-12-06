@@ -4,12 +4,12 @@ SHIELDX AI is a focused scam awareness and response MVP for India. It helps a pe
 
 ## What works
 
-- **AI Scam Scanner:** sends pasted message, email, or URL text to server-side Gemini for a structured, evidence-based assessment. It never fetches a submitted URL.
-- **Scam Journey:** reviews 2–10 user-ordered messages and returns only evidence-linked stages; it does not infer real timestamps or sender identities.
+- **AI Scam Scanner:** sends pasted message, email, URL, or reviewed screenshot text to server-side Gemini for a structured, evidence-based assessment. Screenshot OCR is deterministic and fills an editable text box before AI analysis. The backend never fetches a submitted URL, and rejects unsupported AI evidence snippets.
+- **Scam Journey:** reviews 2–10 user-ordered messages with stable IDs and returns only evidence-linked stages; it does not infer real timestamps or sender identities. Messages can be reordered before analysis.
 - **UPI & QR Guardian:** decodes one uploaded QR image and parses `upi://pay` fields (`pa`, `pn`, `am`, `cu`, `tn`, `tr`). Decoded fields do not verify a beneficiary.
 - **Emergency Help:** deterministic checklists for money transferred, credentials shared, link clicked, app installed, remote access, personal information shared, and uncertainty. Includes India's 1930 helpline and [National Cyber Crime Reporting Portal](https://cybercrime.gov.in/).
 
-The React frontend calls FastAPI. Gemini runs only in the backend. QR decoding uses OpenCV. No database or user-content retention is implemented.
+The React frontend calls FastAPI. Gemini runs only in the backend. QR decoding uses OpenCV, and screenshot OCR uses RapidOCR. Scan and journey summaries can be downloaded as JSON on the user's device. No database or user-content retention is implemented; downloaded files are controlled by the user.
 
 ## Local setup (PowerShell)
 
@@ -42,6 +42,7 @@ Open `http://localhost:5173`. The local frontend uses `VITE_API_BASE_URL=http://
 | --- | --- | --- |
 | GET | `/api/v1/health` | Health status |
 | POST | `/api/v1/scam/analyze` | Gemini analysis of text |
+| POST | `/api/v1/scam/extract-text` | Screenshot OCR into editable text |
 | POST | `/api/v1/journey/analyze` | Gemini analysis of 2–10 messages |
 | POST | `/api/v1/upi/analyze` | Multipart QR image upload (`file`) |
 | POST | `/api/v1/emergency/assess` | Deterministic incident checklist |
@@ -57,7 +58,7 @@ cd ..\frontend
 npm run build
 ```
 
-The backend tests cover health, validation, provider configuration and error paths, journey evidence references, QR decoding and rejection cases, UPI parsing, and all emergency scenarios. At implementation time, `python -m pytest -q` passed 14 tests and `npm run build` passed. After configuring the key and switching to `gemini-3.5-flash-lite`, real Gemini scanner and journey requests returned validated HTTP 200 responses. Public HTTPS smoke checks returned 200 for the frontend, assets, health, emergency, scanner, journey, and QR upload.
+The backend tests cover health, validation, provider configuration and error paths, evidence grounding, journey references, QR decoding and rejection cases, UPI parsing, screenshot OCR, and all emergency scenarios. At the latest local check, `python -m pytest -q` passed 18 tests and `npm run build` passed. After configuring the key and switching to `gemini-3.5-flash-lite`, real Gemini scanner and journey requests returned validated HTTP 200 responses. Public HTTPS smoke checks are repeated after each deployment.
 
 ## VPS deployment
 
@@ -73,7 +74,7 @@ curl -fsS http://127.0.0.1:18081/api/v1/health
 curl -fsS https://sanchita.zaikly.tech/api/v1/health
 ```
 
-Keep a copy of the previous release archive for rollback, then restore only `/opt/shieldx-ai` release files and restart `shieldx-api`. Do not replace `backend/.env` during an update. Password SSH was disabled after a dedicated deployment key was installed. Compose files remain available for a separate Docker host but were not built or used on this VPS.
+Keep a copy of the previous release archive for rollback, then restore only `/opt/shieldx-ai` release files and restart `shieldx-api`. Do not replace `backend/.env` during an update. The Nginx site limits Gemini and OCR requests per client IP and returns 429 on excess; normal routes have their own input limits. Password SSH was disabled after a dedicated deployment key was installed. Compose files remain available for a separate Docker host but were not built or used on this VPS.
 
 ## Demo
 
@@ -84,4 +85,4 @@ Keep a copy of the previous release archive for rollback, then restore only `/op
 
 ## Safety and limits
 
-Do not enter OTPs, UPI PINs, passwords, CVVs, or full bank credentials. The app does not fetch user URLs, retain submitted content, file complaints, freeze accounts, or guarantee recovery. Gemini can make mistakes; its output is validated for structure and journey evidence references, but it is not an authoritative fraud verdict. No rate limiter, authentication, or OCR is included in this MVP. The backend limits input lengths and image size; a production proxy should also enforce request limits and operational monitoring.
+Do not enter OTPs, UPI PINs, passwords, CVVs, or full bank credentials. The app does not fetch user URLs, retain submitted content, file complaints, freeze accounts, or guarantee recovery. Gemini can make mistakes; its output is validated for structure and exact evidence snippets, but it is not an authoritative fraud verdict. OCR can misread screenshots, so users must review extracted text. No authentication or saved scan history is included. The backend limits input lengths, image size, and image dimensions; the production proxy also limits request size and model-backed request rate.

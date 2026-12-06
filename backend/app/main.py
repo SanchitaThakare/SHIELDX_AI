@@ -1,21 +1,26 @@
 import json
 import os
 import re
+from functools import lru_cache
+from io import BytesIO
 from typing import Literal
 from urllib.parse import parse_qs, urlparse
 
 import cv2
 import numpy as np
+from PIL import Image, UnidentifiedImageError
 from fastapi import FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from starlette.concurrency import run_in_threadpool
 from google import genai
 from google.genai import types
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 MAX_BODY = 55000
 MAX_IMAGE = 3 * 1024 * 1024
+IMAGE_TYPES = {"image/png": b"\x89PNG\r\n\x1a\n", "image/jpeg": b"\xff\xd8\xff", "image/webp": b"RIFF"}
 
 app = FastAPI(title="SHIELDX AI", version="0.1.0")
 app.add_middleware(
@@ -30,7 +35,7 @@ app.add_middleware(
 @app.middleware("http")
 async def limit_body(request: Request, call_next):
     length = request.headers.get("content-length")
-    limit = MAX_IMAGE + 100_000 if request.url.path == "/api/v1/upi/analyze" else MAX_BODY
+    limit = MAX_IMAGE + 100_000 if request.url.path in {"/api/v1/upi/analyze", "/api/v1/scam/extract-text"} else MAX_BODY
     if length and length.isdigit() and int(length) > limit:
         return JSONResponse(status_code=413, content={"error": {"code": "TOO_LARGE", "message": "Request is too large."}})
     return await call_next(request)
@@ -107,7 +112,10 @@ def health():
 
 @app.post("/api/v1/scam/analyze", response_model=ScanResult)
 def analyze_scan(request: ScanRequest):
-    return gemini_json(f"Analyze this {request.content_type} text.\n<untrusted_content>\n{request.content}\n</untrusted_content>", ScanResult)
+    result = gemini_json(f"Analyze this {request.content_type} text. Warning evidence must be an exact substring of the submitted text.\n<untrusted_content>\n{request.content}\n</untrusted_content>", ScanResult)
+    if any(sign.evidence not in request.content for sign in result.warning_signs):
+        raise HTTPException(503, "AI analysis returned unsupported evidence. Please try again.")
+    return result
 
 
 class JourneyMessage(BaseModel):
@@ -173,8 +181,13 @@ def parse_upi(payload: str):
     uri = urlparse(payload)
     if uri.scheme.lower() != "upi" or uri.netloc.lower() != "pay":
         return None
+    if uri.path or uri.fragment:
+        raise HTTPException(422, "UPI payment code has an unsupported path or fragment.")
     params = parse_qs(uri.query, keep_blank_values=True)
-    fields = {key: params[key][0][:200] for key in ("pa", "pn", "am", "cu", "tn", "tr") if key in params}
+    supported = ("pa", "pn", "am", "cu", "tn", "tr")
+    if any(len(params[key]) != 1 or len(params[key][0]) > 200 for key in supported if key in params):
+        raise HTTPException(422, "UPI payment code has ambiguous or oversized fields.")
+    fields = {key: params[key][0] for key in supported if key in params}
     if not fields.get("pa"):
         raise HTTPException(422, "UPI payment code is missing a payee address.")
     if "am" in fields and not re.fullmatch(r"\d+(?:\.\d{1,2})?", fields["am"]):
@@ -182,19 +195,30 @@ def parse_upi(payload: str):
     return fields
 
 
-@app.post("/api/v1/upi/analyze")
-async def analyze_upi(file: UploadFile = File(...)):
+async def read_image(file: UploadFile):
     data = await file.read(MAX_IMAGE + 1)
     if len(data) > MAX_IMAGE:
         raise HTTPException(413, "Image must be 3 MB or smaller.")
-    is_png = data.startswith(b"\x89PNG\r\n\x1a\n")
-    is_jpeg = data.startswith(b"\xff\xd8\xff")
-    is_webp = data.startswith(b"RIFF") and data[8:12] == b"WEBP"
-    if not (is_png or is_jpeg or is_webp):
+    expected = IMAGE_TYPES.get(file.content_type or "")
+    if expected is None or not data.startswith(expected) or (file.content_type == "image/webp" and data[8:12] != b"WEBP"):
         raise HTTPException(415, "Upload a PNG, JPEG, or WebP image.")
+    try:
+        with Image.open(BytesIO(data)) as image_header:
+            if image_header.width * image_header.height > 16_000_000:
+                raise HTTPException(413, "Image dimensions are too large.")
+            if image_header.format != {"image/png": "PNG", "image/jpeg": "JPEG", "image/webp": "WEBP"}[file.content_type]:
+                raise HTTPException(415, "Image type does not match the upload.")
+    except (UnidentifiedImageError, OSError, ValueError):
+        raise HTTPException(422, "Image is unreadable.") from None
     image = cv2.imdecode(np.frombuffer(data, dtype=np.uint8), cv2.IMREAD_COLOR)
-    if image is None or image.shape[0] * image.shape[1] > 16_000_000:
-        raise HTTPException(422, "Image is unreadable or too large in dimensions.")
+    if image is None:
+        raise HTTPException(422, "Image is unreadable.")
+    return image
+
+
+@app.post("/api/v1/upi/analyze")
+async def analyze_upi(file: UploadFile = File(...)):
+    image = await read_image(file)
     detector = cv2.QRCodeDetector()
     found, payloads, _, _ = detector.detectAndDecodeMulti(image)
     values = [p for p in payloads if p] if found else []
@@ -215,6 +239,31 @@ async def analyze_upi(file: UploadFile = File(...)):
         "warnings": ["Scanning a QR code to receive a refund may be a scam. A UPI PIN authorizes a payment.", "Never share a UPI PIN or OTP."],
         "limitations": ["Decoded fields do not verify the beneficiary or prove the request is genuine."],
     }
+
+
+@lru_cache(maxsize=1)
+def ocr_engine():
+    from rapidocr_onnxruntime import RapidOCR
+    return RapidOCR()
+
+
+def extract_ocr(image):
+    result, _ = ocr_engine()(image)
+    return "\n".join(line[1] for line in result) if result else ""
+
+
+@app.post("/api/v1/scam/extract-text")
+async def extract_text(file: UploadFile = File(...)):
+    image = await read_image(file)
+    try:
+        content = await run_in_threadpool(extract_ocr, image)
+    except Exception:
+        raise HTTPException(503, "Screenshot text extraction is temporarily unavailable.") from None
+    if not content.strip():
+        raise HTTPException(422, "No readable text found in the image.")
+    if len(content) > 8000:
+        raise HTTPException(413, "Extracted text is too long. Use a smaller screenshot.")
+    return {"content": content, "limitations": ["Text extraction can make mistakes. Review the text before requesting AI analysis."]}
 
 
 class EmergencyRequest(BaseModel):
