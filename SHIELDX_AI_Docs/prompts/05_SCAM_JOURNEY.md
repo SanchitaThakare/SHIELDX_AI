@@ -1,0 +1,3 @@
+# Codex Task 5 — Multi-Message Scam Journey
+
+Implement a lightweight journey analysis using the existing scanner service. Accept 2–10 messages with stable IDs and bounded lengths. Analyze each item and the combined context. Return possible connections, stages, evidence references to message IDs, next actions, and limitations. Use stages only when supported; do not invent sender identities, chronology, timestamps, or payment outcomes. Add UI to add/remove messages, submit to the real route, and render an evidence-based timeline in supplied order. Add tests for insufficient messages, length limits, stable references, and uncertainty.

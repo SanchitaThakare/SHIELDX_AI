@@ -1,0 +1,3 @@
+# Codex Task 6 — Real QR Decode and UPI Parsing
+
+Implement an actual local QR image decoding flow using an existing or lightweight suitable library. Enforce file size and actual image type, handle unreadable/multiple QR codes, and parse supported `upi://pay` URI fields such as `pa`, `pn`, `am`, `cu`, `tn`, and `tr` with proper URL decoding. Return parsed values and deterministic warnings. Explain that a decoded payload does not verify the beneficiary. Warn users never to enter a UPI PIN or OTP to receive money. Do not call a QR fraudulent solely because of its fields. Connect the frontend upload flow and add valid, non-UPI, malformed, and oversized test cases.

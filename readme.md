@@ -1,0 +1,87 @@
+# SHIELDX AI — Trust Before You Pay
+
+SHIELDX AI is a focused scam awareness and response MVP for India. It helps a person review suspicious text, examine a possible progression across related messages, inspect a payment QR, and choose practical next steps after an incident. It cannot authenticate a sender, URL, payee, or transaction.
+
+## What works
+
+- **AI Scam Scanner:** sends pasted message, email, or URL text to server-side Gemini for a structured, evidence-based assessment. It never fetches a submitted URL.
+- **Scam Journey:** reviews 2–10 user-ordered messages and returns only evidence-linked stages; it does not infer real timestamps or sender identities.
+- **UPI & QR Guardian:** decodes one uploaded QR image and parses `upi://pay` fields (`pa`, `pn`, `am`, `cu`, `tn`, `tr`). Decoded fields do not verify a beneficiary.
+- **Emergency Help:** deterministic checklists for money transferred, credentials shared, link clicked, app installed, remote access, personal information shared, and uncertainty. Includes India's 1930 helpline and [National Cyber Crime Reporting Portal](https://cybercrime.gov.in/).
+
+The React frontend calls FastAPI. Gemini runs only in the backend. QR decoding uses OpenCV. No database or user-content retention is implemented.
+
+## Local setup (PowerShell)
+
+Backend, terminal 1:
+
+```powershell
+cd backend
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
+Copy-Item .env.example .env
+# Edit backend/.env and set a real GEMINI_API_KEY; keep it private.
+python -m uvicorn app.main:app --reload --no-access-log --port 8000 --env-file .env
+```
+
+Frontend, terminal 2:
+
+```powershell
+cd frontend
+npm ci
+Copy-Item .env.example .env
+npm run dev
+```
+
+Open `http://localhost:5173`. The local frontend uses `VITE_API_BASE_URL=http://localhost:8000`. Set `FRONTEND_ORIGINS` in the backend to the exact allowed browser origin(s). `GEMINI_MODEL` defaults to `gemini-3.5-flash-lite`, which was confirmed available with the configured key during implementation. If no key is configured, scan and journey endpoints return a clear 503 error; QR and emergency continue to work.
+
+## API
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| GET | `/api/v1/health` | Health status |
+| POST | `/api/v1/scam/analyze` | Gemini analysis of text |
+| POST | `/api/v1/journey/analyze` | Gemini analysis of 2–10 messages |
+| POST | `/api/v1/upi/analyze` | Multipart QR image upload (`file`) |
+| POST | `/api/v1/emergency/assess` | Deterministic incident checklist |
+
+Open `http://localhost:8000/docs` for request and response schemas.
+
+## Tests and build
+
+```powershell
+cd backend
+python -m pytest -q
+cd ..\frontend
+npm run build
+```
+
+The backend tests cover health, validation, provider configuration and error paths, journey evidence references, QR decoding and rejection cases, UPI parsing, and all emergency scenarios. At implementation time, `python -m pytest -q` passed 14 tests and `npm run build` passed. After configuring the key and switching to `gemini-3.5-flash-lite`, real Gemini scanner and journey requests returned validated HTTP 200 responses. Public HTTPS smoke checks returned 200 for the frontend, assets, health, emergency, scanner, journey, and QR upload.
+
+## VPS deployment
+
+The current VPS deployment is live at <https://sanchita.zaikly.tech/>. Ubuntu 24.04 already had Nginx and other sites, but no Docker. SHIELDX uses only `/opt/shieldx-ai`, a dedicated `shieldx` service account, `shieldx-api.service` on `127.0.0.1:18081`, and a separate exact-name Nginx site at `/etc/nginx/sites-available/shieldx-ai`. The existing `zaikly.tech` wildcard certificate covers this subdomain. Existing site files were not edited. The backend secret is in `/opt/shieldx-ai/backend/.env`, readable only by root and the service group; it is excluded from Git and deployment archives.
+
+Deployment templates are in [`deploy/shieldx-api.service`](deploy/shieldx-api.service) and [`deploy/shieldx-nginx.conf`](deploy/shieldx-nginx.conf). To update the deployed app, build the frontend with `npm ci && npm run build`, transfer a sanitized archive of backend source, manifests, templates, and `frontend/dist` to the dedicated directory, then on the server run:
+
+```bash
+/opt/shieldx-ai/backend/.venv/bin/python -m pip install -r /opt/shieldx-ai/backend/requirements.txt
+systemctl restart shieldx-api
+nginx -t && systemctl reload nginx
+curl -fsS http://127.0.0.1:18081/api/v1/health
+curl -fsS https://sanchita.zaikly.tech/api/v1/health
+```
+
+Keep a copy of the previous release archive for rollback, then restore only `/opt/shieldx-ai` release files and restart `shieldx-api`. Do not replace `backend/.env` during an update. Password SSH was disabled after a dedicated deployment key was installed. Compose files remain available for a separate Docker host but were not built or used on this VPS.
+
+## Demo
+
+1. Open **Scam Scanner**, paste a suspicious message, and submit with a configured Gemini key.
+2. Open **Scam Journey**, add 2 or more related messages, and inspect each stage's message IDs and evidence.
+3. Upload a QR image containing `upi://pay?...` in **UPI & QR Guardian** and inspect encoded fields.
+4. Choose **Money transferred** in **Emergency Help** to see immediate actions and official resources.
+
+## Safety and limits
+
+Do not enter OTPs, UPI PINs, passwords, CVVs, or full bank credentials. The app does not fetch user URLs, retain submitted content, file complaints, freeze accounts, or guarantee recovery. Gemini can make mistakes; its output is validated for structure and journey evidence references, but it is not an authoritative fraud verdict. No rate limiter, authentication, or OCR is included in this MVP. The backend limits input lengths and image size; a production proxy should also enforce request limits and operational monitoring.

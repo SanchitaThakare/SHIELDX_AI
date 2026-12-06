@@ -1,0 +1,22 @@
+[Unit]
+Description=SHIELDX AI FastAPI backend
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=shieldx
+Group=shieldx
+WorkingDirectory=/opt/shieldx-ai/backend
+EnvironmentFile=/opt/shieldx-ai/backend/.env
+ExecStart=/opt/shieldx-ai/backend/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 18081 --no-access-log
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

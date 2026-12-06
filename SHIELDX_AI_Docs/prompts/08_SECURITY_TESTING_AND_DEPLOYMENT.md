@@ -1,0 +1,3 @@
+# Codex Task 8 — Security, Tests, and Deployment Readiness
+
+Audit secrets, `.gitignore`, CORS, input limits, upload handling, URL fetching/SSRF exposure, logs, and error responses. Ensure Gemini keys remain backend-only and `.env` is not tracked. Add or repair tests for core flows. Run backend test suite and frontend lint/typecheck/build, recording actual results. Inspect existing Docker/Compose/VPS setup and repair only what is necessary. Update `.env.example` with placeholders, verify production API URL configuration, and document exact deployment commands. Do not invent a domain/IP/password or commit secrets.

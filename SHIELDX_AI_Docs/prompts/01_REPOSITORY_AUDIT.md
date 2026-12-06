@@ -1,0 +1,3 @@
+# Codex Task 1 — Repository Audit and Startup
+
+Act as a senior full-stack engineer. Inspect the entire existing SHIELDX AI repository before changing anything. Identify frontend/backend frameworks, entry points, routes, schemas, services, Gemini integration, environment handling, tests, Docker/VPS files, and exact run/build commands. Run the app where feasible and record observed failures. Preserve working code and avoid a rewrite. Create or update a concise audit report with: current architecture, working features, broken features, missing environment values (names only), commands, prioritized fixes, and risks. Do not reveal secret values. After the audit, proceed to the highest-priority concrete fix if the user requested implementation; do not stop at a plan.

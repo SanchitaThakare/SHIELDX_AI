@@ -1,0 +1,3 @@
+# Codex Task 7 — Emergency Recovery Assistant
+
+Create a deterministic incident-response assistant for money transferred, OTP/password shared, link clicked, suspicious app installed, remote access granted, personal data shared, and unsure. Return prioritized checklists and trusted next actions. For India financial cyber fraud show 1930 and https://cybercrime.gov.in/; show https://www.sancharsaathi.gov.in/ only as a relevant telecom resource. Do not claim automatic reporting or guaranteed recovery. Connect the UI to a real route or a well-tested deterministic frontend service. Make all actions and official links work. Add tests for each scenario.
