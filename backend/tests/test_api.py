@@ -79,6 +79,8 @@ def test_upi_qr_and_unsupported():
     assert result.json()['upi_fields']['pa'] == 'alice@upi'
     assert result.json()['upi_fields']['am'] == '10.50'
     assert upload(qr_image('https://example.com')).json()['payload_type'] == 'unsupported'
+    short = upload(qr_image('upi://pay?pa=alice%40upi&am=10.50'))
+    assert short.status_code == 200, short.text
 
 
 def test_bad_upi_and_image_limits():

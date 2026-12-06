@@ -9,7 +9,7 @@ SHIELDX AI is a focused scam awareness and response MVP for India. It helps a pe
 - **UPI & QR Guardian:** decodes one uploaded QR image and parses `upi://pay` fields (`pa`, `pn`, `am`, `cu`, `tn`, `tr`). Decoded fields do not verify a beneficiary.
 - **Emergency Help:** deterministic checklists for money transferred, credentials shared, link clicked, app installed, remote access, personal information shared, and uncertainty. Includes India's 1930 helpline and [National Cyber Crime Reporting Portal](https://cybercrime.gov.in/).
 
-The React frontend calls FastAPI. Gemini runs only in the backend. QR decoding uses OpenCV, and screenshot OCR uses RapidOCR. Scan and journey summaries can be downloaded as JSON on the user's device. No database or server-side user-content retention is implemented. Optional local scan history is saved only after a user clicks Save and contains category, risk, and time, never message text; the UI includes a clear button.
+The React frontend calls FastAPI. Gemini runs only in the backend. QR decoding uses ZXing with an OpenCV fallback, and screenshot OCR uses RapidOCR. Scan and journey summaries can be downloaded as JSON on the user's device. No database or server-side user-content retention is implemented. Optional local scan history is saved only after a user clicks Save and contains category, risk, and time, never message text; the UI includes a clear button.
 
 ## Local setup (PowerShell)
 

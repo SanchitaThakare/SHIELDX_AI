@@ -8,6 +8,7 @@ from urllib.parse import parse_qs, urlparse
 
 import cv2
 import numpy as np
+import zxingcpp
 from PIL import Image, UnidentifiedImageError
 from fastapi import FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.exceptions import RequestValidationError
@@ -219,9 +220,14 @@ async def read_image(file: UploadFile):
 @app.post("/api/v1/upi/analyze")
 async def analyze_upi(file: UploadFile = File(...)):
     image = await read_image(file)
-    detector = cv2.QRCodeDetector()
-    found, payloads, _, _ = detector.detectAndDecodeMulti(image)
-    values = [p for p in payloads if p] if found else []
+    try:
+        values = [code.text for code in zxingcpp.read_barcodes(image, formats=zxingcpp.BarcodeFormat.QRCode) if code.text]
+    except Exception:
+        values = []
+    if not values:
+        detector = cv2.QRCodeDetector()
+        found, payloads, _, _ = detector.detectAndDecodeMulti(image)
+        values = [p for p in payloads if p] if found else []
     if not values:
         single, _, _ = detector.detectAndDecode(image)
         values = [single] if single else []
